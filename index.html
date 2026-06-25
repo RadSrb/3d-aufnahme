@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="3D-Aufnahme">
+<title>Live-Abdeckung · Kamera-Aufnahme</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#000;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#fff}
+  #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
+  #ov{position:fixed;inset:0;width:100%;height:100%;z-index:2}
+
+  .reticle{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;width:84px;height:84px;border:2px solid rgba(255,255,255,.55);border-radius:50%;pointer-events:none}
+  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;background:#fff;border-radius:50%;transform:translate(-50%,-50%)}
+
+  .top{position:fixed;top:0;left:0;right:0;z-index:4;display:flex;align-items:flex-start;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 14px 0;pointer-events:none}
+  .pill{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:8px 13px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .rec{width:9px;height:9px;border-radius:50%;background:#e24b4a;box-shadow:0 0 0 4px rgba(226,75,74,.22);animation:blink 1.3s ease-in-out infinite}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+  .ring{position:relative;width:60px;height:60px}.ring svg{transform:rotate(-90deg)}
+  .ring .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
+
+  .status{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:4;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600;white-space:nowrap;transition:.3s}
+  .bar2{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;gap:12px;justify-content:center;padding:14px 14px calc(env(safe-area-inset-bottom) + 14px)}
+  .btn{cursor:pointer;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:13px 20px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+  .btn.stop{background:#e24b4a;border-color:#e24b4a}
+  .btn:active{transform:scale(.97)}
+  .sq{width:13px;height:13px;border-radius:3px;background:#fff}
+
+  #gate{position:fixed;inset:0;z-index:9;background:#0b0d10;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px}
+  #gate h1{font-size:22px;font-weight:700;margin-bottom:10px}
+  #gate p{font-size:14px;line-height:1.55;color:#c7c7c0;max-width:350px;margin-bottom:8px}
+  #gate .warn{color:#efb23a;font-size:12.5px;margin-top:14px;max-width:350px}
+  #gate .start{margin-top:24px;background:#1d9e75;border:0;color:#fff;border-radius:14px;padding:15px 26px;font-size:16px;font-weight:700}
+  #err{color:#ff8d8d;font-size:13px;margin-top:16px;max-width:350px;display:none}
+
+  #done{position:fixed;inset:0;z-index:10;background:rgba(11,13,16,.94);display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px}
+  #done h2{font-size:20px;font-weight:700;margin-bottom:8px}
+  #done p{font-size:14px;color:#c7c7c0;max-width:340px;margin-bottom:18px;line-height:1.5}
+  #done .save{background:#1d9e75;border:0;color:#fff;border-radius:14px;padding:15px 26px;font-size:16px;font-weight:700;margin-bottom:12px}
+  #done .again{background:transparent;border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:12px;padding:11px 20px;font-size:14px;font-weight:600}
+  #done video{max-width:78vw;max-height:34vh;border-radius:12px;margin-bottom:18px;background:#000}
+</style>
+</head>
+<body>
+<video id="cam" playsinline autoplay muted></video>
+<canvas id="ov"></canvas>
+<div class="reticle"></div>
+
+<div class="top">
+  <div class="pill"><span class="rec"></span><span id="timer">00:00</span></div>
+  <div class="ring"><svg width="60" height="60"><circle cx="30" cy="30" r="25" stroke="rgba(255,255,255,.18)" stroke-width="6" fill="none"/><circle id="ringfg" cx="30" cy="30" r="25" stroke="#1d9e75" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="157.1" stroke-dashoffset="157.1"/></svg><div class="num" id="ringnum">0%</div></div>
+</div>
+
+<div class="status" id="status">Schwenke übers Rot, um es zu erfassen</div>
+
+<div class="bar2">
+  <button class="btn stop" id="stopBtn"><span class="sq"></span>Aufnahme beenden &amp; speichern</button>
+</div>
+
+<div id="gate">
+  <h1>Aufnahme mit Live-Abdeckung</h1>
+  <p>Öffnet deine Kamera, legt einen roten Schleier als Führung darüber und nimmt dabei das Video auf. Schwenke langsam durch den Raum — wo du hinzielst, wird das Rot grün. Am Ende speicherst du das Video aufs iPhone.</p>
+  <p>Beim Start fragt Safari nach Kamera- und Bewegungs-Erlaubnis — bitte beides erlauben. Halte das iPhone aufrecht und beweg dich ruhig.</p>
+  <button class="start" id="startBtn">Aufnahme starten</button>
+  <div class="warn">Funktioniert nur über eine <strong>https-Adresse</strong> in Safari (nicht als lokal geöffnete Datei — das blockiert Apple aus Sicherheitsgründen).</div>
+  <div id="err"></div>
+</div>
+
+<div id="done">
+  <h2>Aufnahme fertig ✓</h2>
+  <video id="preview" playsinline controls></video>
+  <p>Das aufgenommene Video (ohne den roten Schleier) kannst du jetzt aufs iPhone speichern.</p>
+  <button class="save" id="saveBtn">Video aufs iPhone speichern</button>
+  <button class="again" id="againBtn">Neue Aufnahme</button>
+</div>
+
+<script>
+(function(){
+  var video=document.getElementById('cam'), ov=document.getElementById('ov'), ctx=ov.getContext('2d');
+  var gate=document.getElementById('gate'), errEl=document.getElementById('err');
+  var ringfg=document.getElementById('ringfg'), ringnum=document.getElementById('ringnum'), statusEl=document.getElementById('status'), timerEl=document.getElementById('timer');
+
+  var YAW_STEP=20, PITCHES=[-40,-20,0,20,40], cells=[];
+  for(var p=0;p<PITCHES.length;p++){ for(var yy=-180;yy<180;yy+=YAW_STEP){ cells.push({yaw:yy+YAW_STEP/2, pitch:PITCHES[p], hits:0, flash:0}); } }
+  var TOTAL=cells.length, AIM=14, FULL=22, FOV=60;
+
+  var calibrated=false, yaw0=0, pitch0=0, rawYaw=0, rawPitch=0;
+  function onOrient(e){
+    var h;
+    if(typeof e.webkitCompassHeading==='number' && !isNaN(e.webkitCompassHeading)) h=e.webkitCompassHeading;
+    else h=(360-(e.alpha||0));
+    rawYaw=h; rawPitch=(e.beta||0);
+    if(!calibrated){ yaw0=rawYaw; pitch0=rawPitch; calibrated=true; }
+  }
+  function angDiff(a,b){ return ((a-b+540)%360)-180; }
+  function resize(){ ov.width=innerWidth*devicePixelRatio; ov.height=innerHeight*devicePixelRatio; ov.style.width=innerWidth+'px'; ov.style.height=innerHeight+'px'; ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); }
+  addEventListener('resize',resize);
+  function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  var running=false;
+  function loop(){
+    if(!running) return;
+    requestAnimationFrame(loop);
+    var W=innerWidth, H=innerHeight; ctx.clearRect(0,0,W,H);
+    var S=W/FOV;
+    var curYaw=calibrated?angDiff(rawYaw,yaw0):0, curPitch=calibrated?(rawPitch-pitch0):0;
+    var good=0;
+    for(var i=0;i<cells.length;i++){
+      var c=cells[i], dyaw=angDiff(c.yaw,curYaw), dpitch=c.pitch-curPitch;
+      var sx=W/2+dyaw*S, sy=H/2-dpitch*S;
+      if(Math.abs(dyaw)<FOV/2+YAW_STEP && Math.abs(dpitch)<(H/(2*S))+20){
+        if(Math.abs(dyaw)<AIM && Math.abs(dpitch)<AIM){ if(c.hits<FULL){ c.hits+=1; if(c.hits>=FULL)c.flash=performance.now(); } }
+        var state=c.hits>=FULL?'good':(c.hits>0?'part':'open');
+        if(state==='open'){ ctx.fillStyle='rgba(226,75,74,0.46)'; rr(sx-YAW_STEP*S/2,sy-10*S,YAW_STEP*S,20*S,8); ctx.fill(); ctx.strokeStyle='rgba(226,75,74,0.8)'; ctx.lineWidth=1; ctx.stroke(); }
+        else if(state==='part'){ var a=0.46*(1-c.hits/FULL); ctx.fillStyle='rgba(226,75,74,'+a.toFixed(2)+')'; rr(sx-YAW_STEP*S/2,sy-10*S,YAW_STEP*S,20*S,8); ctx.fill(); }
+        else { var age=performance.now()-c.flash; if(age<900){ var ga=0.5*(1-age/900); ctx.fillStyle='rgba(29,158,117,'+ga.toFixed(2)+')'; rr(sx-YAW_STEP*S/2,sy-10*S,YAW_STEP*S,20*S,8); ctx.fill(); ctx.strokeStyle='rgba(29,158,117,'+(0.9*(1-age/900)).toFixed(2)+')'; ctx.lineWidth=2; ctx.stroke(); } }
+      }
+      if(c.hits>=FULL)good++;
+    }
+    var pct=Math.round(good/TOTAL*100);
+    ringfg.style.strokeDashoffset=(157.1*(1-good/TOTAL)).toFixed(1); ringnum.textContent=pct+'%';
+    if(!calibrated){ statusEl.textContent='Beweg das iPhone kurz, um zu kalibrieren…'; }
+    else if(pct>=100){ statusEl.style.background='rgba(15,80,65,.8)'; statusEl.textContent='Raum vollständig erfasst ✓'; }
+    else if(pct>=75){ statusEl.textContent='Fast fertig — restliches Rot wegschwenken'; }
+    else { statusEl.textContent='Schwenke übers Rot, um es zu erfassen'; }
+  }
+
+  // ---- Aufnahme ----
+  var stream=null, rec=null, chunks=[], recMime='', t0=0, timerInt=null, lastBlob=null;
+  function pickMime(){ var c=['video/mp4','video/mp4;codecs=h264','video/webm;codecs=vp9','video/webm']; for(var i=0;i<c.length;i++){ if(window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(c[i]))return c[i]; } return ''; }
+  function fmt(s){ var m=Math.floor(s/60), ss=s%60; return ('0'+m).slice(-2)+':'+('0'+ss).slice(-2); }
+
+  function fail(msg){ errEl.style.display='block'; errEl.innerHTML=msg; }
+
+  async function startAll(){
+    try{
+      if(typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
+        var perm=await DeviceOrientationEvent.requestPermission();
+        if(perm==='granted') addEventListener('deviceorientation',onOrient,true);
+      } else { addEventListener('deviceorientation',onOrient,true); }
+    }catch(e){}
+
+    if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      fail('Kamera blockiert. Die Seite muss über eine <strong>https-Adresse</strong> in Safari geöffnet sein (siehe Anleitung im Chat).'); return;
+    }
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} }, audio:false });
+      video.srcObject=stream; await video.play(); resize(); gate.style.display='none'; running=true; requestAnimationFrame(loop);
+    }catch(e){ fail('Kamera konnte nicht gestartet werden ('+(e&&e.name?e.name:'Fehler')+'). Bitte Kamerazugriff erlauben und neu laden.'); return; }
+
+    // sauberes Kamera-Video aufnehmen (ohne Overlay)
+    try{
+      recMime=pickMime(); chunks=[];
+      rec=new MediaRecorder(stream, recMime?{mimeType:recMime}:undefined);
+      rec.ondataavailable=function(ev){ if(ev.data&&ev.data.size)chunks.push(ev.data); };
+      rec.onstop=function(){ lastBlob=new Blob(chunks,{type:recMime||'video/mp4'}); showDone(); };
+      rec.start();
+      t0=Date.now(); timerInt=setInterval(function(){ timerEl.textContent=fmt(Math.floor((Date.now()-t0)/1000)); },500);
+    }catch(e){ statusEl.textContent='Aufnahme nicht unterstützt – Führung läuft, Speichern evtl. nicht möglich.'; }
+  }
+
+  function stopRec(){
+    running=false;
+    if(timerInt){clearInterval(timerInt);timerInt=null;}
+    if(rec && rec.state!=='inactive'){ try{rec.stop();}catch(e){} }
+    else { showDone(); }
+  }
+
+  function showDone(){
+    var done=document.getElementById('done'), prev=document.getElementById('preview');
+    if(lastBlob){ prev.src=URL.createObjectURL(lastBlob); } else { prev.style.display='none'; }
+    done.style.display='flex';
+  }
+
+  async function saveFile(){
+    if(!lastBlob){ alert('Kein Video vorhanden.'); return; }
+    var ext=(lastBlob.type.indexOf('mp4')>=0)?'mp4':'webm';
+    var fname='Rundgang_'+Date.now()+'.'+ext;
+    try{
+      var file=new File([lastBlob],fname,{type:lastBlob.type});
+      if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:fname}); return; }
+    }catch(e){}
+    var url=URL.createObjectURL(lastBlob);
+    var a=document.createElement('a'); a.href=url; a.download=fname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},5000);
+  }
+
+  function again(){ for(var i=0;i<cells.length;i++){cells[i].hits=0;cells[i].flash=0;} calibrated=false; lastBlob=null; document.getElementById('done').style.display='none'; timerEl.textContent='00:00';
+    chunks=[];
+    try{ recMime=pickMime(); rec=new MediaRecorder(stream, recMime?{mimeType:recMime}:undefined); rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data);}; rec.onstop=function(){ lastBlob=new Blob(chunks,{type:recMime||'video/mp4'}); showDone(); }; rec.start(); t0=Date.now(); timerInt=setInterval(function(){ timerEl.textContent=fmt(Math.floor((Date.now()-t0)/1000)); },500); }catch(e){}
+    running=true; requestAnimationFrame(loop);
+  }
+
+  document.getElementById('startBtn').addEventListener('click',startAll);
+  document.getElementById('stopBtn').addEventListener('click',stopRec);
+  document.getElementById('saveBtn').addEventListener('click',saveFile);
+  document.getElementById('againBtn').addEventListener('click',again);
+})();
+</script>
+</body>
+</html>
